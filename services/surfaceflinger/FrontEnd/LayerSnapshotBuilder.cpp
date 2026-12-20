@@ -24,6 +24,7 @@
 #include <numeric>
 #include <optional>
 
+#include <android-base/properties.h>
 #include <android/gui/ISystemContentPriorityConstants.h>
 #include <android/gui/Vec2.h>
 #include <android/ipcrenderbuffer/OoprServer.h>
@@ -1429,12 +1430,23 @@ void LayerSnapshotBuilder::updateSnapshot(LayerSnapshot& snapshot, const Args& a
                  layer_state_t::eBackgroundBlurScaleChanged |
                  layer_state_t::eBlurRegionsChanged |
                  layer_state_t::eAlphaChanged)) {
-        snapshot.backgroundBlurRadius = static_cast<int>(parentSnapshot.color.get().a *
-                                                         (float)requested.backgroundBlurRadius);
-        snapshot.backgroundBlurScale = requested.backgroundBlurScale;
-        snapshot.blurRegions = requested.blurRegions;
-        for (auto& region : snapshot.blurRegions) {
-            region.alpha = region.alpha * snapshot.color.get().a;
+        // ro.surface_flinger.supports_background_blur=false drops every blur, for GPUs that
+        // can't afford it, whatever the client asked for (e.g. prebuilt launchers that don't
+        // follow the cross-window blur setting).
+        static const bool sSupportsBlur =
+                base::GetBoolProperty("ro.surface_flinger.supports_background_blur", true);
+        if (sSupportsBlur) {
+            snapshot.backgroundBlurRadius =
+                    static_cast<int>(parentSnapshot.color.get().a *
+                                     (float)requested.backgroundBlurRadius);
+            snapshot.backgroundBlurScale = requested.backgroundBlurScale;
+            snapshot.blurRegions = requested.blurRegions;
+            for (auto& region : snapshot.blurRegions) {
+                region.alpha = region.alpha * snapshot.color.get().a;
+            }
+        } else {
+            snapshot.backgroundBlurRadius = 0;
+            snapshot.blurRegions.clear();
         }
     }
 
